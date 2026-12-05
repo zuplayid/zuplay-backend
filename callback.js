@@ -17,25 +17,36 @@ export async function handleHaybiCallback(request, env, haybiRequest, json) {
   }
 
   const order = await env.DB.prepare(
-    "SELECT order_id, topup_status FROM orders WHERE order_id = ?"
+    "SELECT id, status FROM orders WHERE order_number = ?"
   ).bind(refId).first();
 
   if (!order) return json({ success: true, message: "order tidak dikenal" });
-  if (["SUCCESS", "FAILED"].includes(order.topup_status)) {
-    return json({ success: true, message: "sudah final" });
+
+  if (!["paid", "processing"].includes(order.status)) {
+    return json({ success: true, message: "order tidak menunggu hasil" });
   }
 
   // Cek ulang ke HAYBI, bukan percaya isi callback
   const result = await haybiRequest(env, "/cek-status", {}, refId);
-  const map = { sukses: "SUCCESS", pending: "PROCESSING", error: "FAILED" };
-  const status = map[result.status];
-  if (!status) return json({ success: true, message: "status belum jelas" });
+  console.log("HAYBI cek-status:", JSON.stringify(result).slice(0, 2000));
 
-  await env.DB.prepare(
-    `UPDATE orders
-     SET topup_status = ?, haybi_response = ?, updated_at = datetime('now')
-     WHERE order_id = ?`
-  ).bind(status, JSON.stringify(result), refId).run();
+  if (result.status !== "sukses") {
+    return json({ success: true, message: "belum sukses, status tidak diubah" });
+  }
+
+  const message = String(result.pesan || "").slice(0, 500);
+  const now = new Date().toISOString();
+
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE orders SET status = 'success', completed_at = ?, updated_at = ? WHERE id = ?"
+    ).bind(now, now, order.id),
+    env.DB.prepare(
+      `UPDATE topup_transactions
+       SET status = 'success', provider_message = ?, completed_at = ?, updated_at = ?
+       WHERE order_id = ?`
+    ).bind(message, now, now, order.id)
+  ]);
 
   return json({ success: true });
-      }
+}
