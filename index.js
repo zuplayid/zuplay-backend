@@ -1,3 +1,4 @@
+import { handleHaybiCallback } from "./callback.js";
 
 const HAYBI_DEFAULT_URL = "https://haybi.id/api/h2h";
 
@@ -102,6 +103,7 @@ function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") || "";
   const allowed = [
     "https://zuplay-site.zuplay-id.workers.dev",
+    "https://zuplay.zuplay-id.workers.dev",
     ...(env.ALLOWED_ORIGINS || "")
       .split(",")
       .map(x => x.trim())
@@ -326,6 +328,20 @@ export default {
         }, 200, cors.headers);
       }
 
+      // Callback dari HAYBI (hasil akhir transaksi).
+      // Status tidak dipercaya dari isi callback; dicek ulang ke HAYBI.
+      if (
+        request.method === "POST" &&
+        path === "/api/haybi/callback"
+      ) {
+        return await handleHaybiCallback(
+          request,
+          env,
+          haybiRequest,
+          json
+        );
+      }
+
       // Endpoint sinkronisasi khusus admin.
       if (
         request.method === "POST" &&
@@ -449,4 +465,3 @@ export default {
     }
   }
 };
-                   
