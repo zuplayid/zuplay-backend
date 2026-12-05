@@ -5,5 +5,12 @@
   "compatibility_date": "2026-11-26",
   "vars": {
     "HAYBI_BASE_URL": "https://haybi.id/api/h2h"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "zuplay-db",
+      "database_id": "c71bd9d4-c39a-42a0-bb39-afdb80d06916"
+    }
+  ]
 }
