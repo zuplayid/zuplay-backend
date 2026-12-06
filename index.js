@@ -246,7 +246,7 @@ async function syncHaybiProducts(env) {
 
     seen.add(code);
 
-    const rawPrice = item.harga_jual;
+    const rawPrice = item.harga ?? item.harga_jual;
     const parsedPrice = Number(rawPrice);
 
     const costPrice =
