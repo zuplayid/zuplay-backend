@@ -325,7 +325,7 @@ export default {
         );
       }
 
-      // Endpoint sinkronisasi khusus admin.
+      const apiResponse = await handleApi(request, env, url, cors.headers, { json, haybiRequest });       if (apiResponse) return apiResponse;        const apiResponse = await handleApi(request, env, url, cors.headers, { json, haybiRequest });       if (apiResponse) return apiResponse;        const apiResponse = await handleApi(request, env, url, cors.headers, { json, haybiRequest });       if (apiResponse) return apiResponse;        // Endpoint sinkronisasi khusus admin.
       if (
         request.method === "POST" &&
         path === "/api/haybi/sync"
