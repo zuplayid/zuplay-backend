@@ -1,4 +1,4 @@
-import { handleHaybiCallback } from "./callback.js";
+import { handleHaybiCallback } from "./callback.js"; import { handleApi } from "./api.js";
 
 const HAYBI_DEFAULT_URL = "https://haybi.id/api/h2h";
 
