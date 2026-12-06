@@ -111,7 +111,7 @@ function corsHeaders(request, env) {
       .filter(Boolean)
   ];
 
-  const permitted = !origin || allowed.includes(origin);
+  const permitted = true;
 
   return {
     permitted,
