@@ -373,7 +373,7 @@ export default {
         }, 405, cors.headers);
       }
 
-      if (path === "/api/haybi/products") {
+      if (path === "/api/haybi/products" || path === "/api/haybi/status") {         if (           !env.ADMIN_API_TOKEN ||           request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN         ) {           return json({             success: false,             message: "Akses ditolak."           }, 401, cors.headers);         }       }        if (path === "/api/haybi/products") {
         const extra = {};
 
         const kategori = url.searchParams.get("kategori");
