@@ -170,7 +170,7 @@ async function haybiRequest(env, path, extra = {}, refId = null) {
   return result;
 }
 
-// Sinkronisasi produk HAYBI ke D1.
+// Sinkronisasi produk HAYBI ke D1 (dikirim berkelompok / batch).
 // Produk lama tidak dihapus saat sinkronisasi.
 async function syncHaybiProducts(env) {
   const result = await haybiRequest(env, "/produk");
@@ -210,18 +210,41 @@ async function syncHaybiProducts(env) {
     env.HAYBI_BASE_URL || HAYBI_DEFAULT_URL
   ).run();
 
-  let inserted = 0;
-  let updated = 0;
+  const upsert = db.prepare(`
+    INSERT INTO provider_products (
+      id,
+      provider_id,
+      provider_product_code,
+      provider_product_name,
+      provider_cost_price,
+      raw_metadata,
+      is_active,
+      synced_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+    ON CONFLICT(provider_id, provider_product_code) DO UPDATE SET
+      provider_product_name = excluded.provider_product_name,
+      provider_cost_price = excluded.provider_cost_price,
+      raw_metadata = excluded.raw_metadata,
+      is_active = 1,
+      synced_at = excluded.synced_at,
+      updated_at = CURRENT_TIMESTAMP
+  `);
+
+  const statements = [];
+  const seen = new Set();
   let skipped = 0;
 
   for (const item of result.data) {
     const code = String(item.kode_produk || "").trim();
     const name = String(item.nama_produk || "").trim();
 
-    if (!code || !name) {
+    if (!code || !name || seen.has(code)) {
       skipped++;
       continue;
     }
+
+    seen.add(code);
 
     const rawPrice = item.harga_jual;
     const parsedPrice = Number(rawPrice);
@@ -234,66 +257,26 @@ async function syncHaybiProducts(env) {
         ? Math.round(parsedPrice)
         : null;
 
-    const raw = JSON.stringify(item);
-
-    const existing = await db.prepare(`
-      SELECT id
-      FROM provider_products
-      WHERE provider_id = ?
-        AND provider_product_code = ?
-      LIMIT 1
-    `).bind(providerId, code).first();
-
-    if (existing) {
-      await db.prepare(`
-        UPDATE provider_products
-        SET provider_product_name = ?,
-            provider_cost_price = ?,
-            raw_metadata = ?,
-            is_active = 1,
-            synced_at = ?,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).bind(
-        name,
-        costPrice,
-        raw,
-        now,
-        existing.id
-      ).run();
-
-      updated++;
-    } else {
-      await db.prepare(`
-        INSERT INTO provider_products (
-          id,
-          provider_id,
-          provider_product_code,
-          provider_product_name,
-          provider_cost_price,
-          raw_metadata,
-          is_active,
-          synced_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-      `).bind(
+    statements.push(
+      upsert.bind(
         crypto.randomUUID(),
         providerId,
         code,
         name,
         costPrice,
-        raw,
+        JSON.stringify(item),
         now
-      ).run();
+      )
+    );
+  }
 
-      inserted++;
-    }
+  for (let i = 0; i < statements.length; i += 50) {
+    await db.batch(statements.slice(i, i + 50));
   }
 
   return {
     total_dari_haybi: result.data.length,
-    produk_baru: inserted,
-    diperbarui: updated,
+    diproses: statements.length,
     dilewati: skipped
   };
 }
