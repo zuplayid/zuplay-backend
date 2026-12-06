@@ -1,4 +1,5 @@
-import { handleHaybiCallback } from "./callback.js"; import { handleApi } from "./api.js";
+import { handleHaybiCallback } from "./callback.js";
+import { handleApi } from "./api.js";
 
 const HAYBI_DEFAULT_URL = "https://haybi.id/api/h2h";
 
@@ -325,7 +326,17 @@ export default {
         );
       }
 
-      const apiResponse = await handleApi(request, env, url, cors.headers, { json, haybiRequest });       if (apiResponse) return apiResponse;        const apiResponse = await handleApi(request, env, url, cors.headers, { json, haybiRequest });       if (apiResponse) return apiResponse;        const apiResponse = await handleApi(request, env, url, cors.headers, { json, haybiRequest });       if (apiResponse) return apiResponse;        // Endpoint sinkronisasi khusus admin.
+      // Katalog, pesanan, dan admin pesanan (lihat api.js)
+      const apiResponse = await handleApi(
+        request,
+        env,
+        url,
+        cors.headers,
+        { json, haybiRequest }
+      );
+      if (apiResponse) return apiResponse;
+
+      // Endpoint sinkronisasi khusus admin.
       if (
         request.method === "POST" &&
         path === "/api/haybi/sync"
