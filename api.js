@@ -339,7 +339,7 @@ export async function handleApi(request, env, url, headers, helpers) {
     return json({ success: true, data: row }, 200, headers);
   }
 
-  // Khusus admin: tandai lunas (untuk uji, sebelum Midtrans aktif)
+  if (method === "GET" && path === "/api/admin/orders") {     if (       !env.ADMIN_API_TOKEN ||       request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN     ) {       return json({         success: false,         message: "Akses ditolak."       }, 401, headers);     }      const rows = await db.prepare(`       SELECT o.order_number, o.status, o.grand_total, o.created_at,              o.paid_at, o.completed_at,              i.product_name_snapshot AS product,              i.unit_buy_price AS modal,              i.target_id, i.target_server       FROM orders o       LEFT JOIN order_items i ON i.order_id = o.id       ORDER BY o.created_at DESC       LIMIT 50     `).all();      return json({ success: true, data: rows.results }, 200, headers);   }    // Khusus admin: tandai lunas (untuk uji, sebelum Midtrans aktif)
   // lalu kirim transaksi ke HAYBI
   if (method === "POST" && path === "/api/admin/orders/mark-paid") {
     if (!env.ADMIN_API_TOKEN) {
