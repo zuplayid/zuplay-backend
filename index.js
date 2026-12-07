@@ -357,7 +357,7 @@ async function repriceAll(env) {   const db = env.DB;    // Perbarui harga modal
           }, 401, cors.headers);
         }
 
-        const summary = await syncHaybiProducts(env);
+        const summary = await syncHaybiProducts(env);         await repriceAll(env);
 
         return json({
           success: true,
