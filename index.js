@@ -7,7 +7,8 @@ function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
-      "Content-Type": "application/json; charset=utf-8",       "Access-Control-Allow-Origin": "*",
+      "Content-Type": "application/json; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
       ...headers
     }
   });
@@ -171,8 +172,6 @@ async function haybiRequest(env, path, extra = {}, refId = null) {
   return result;
 }
 
-// Sinkronisasi produk HAYBI ke D1 (dikirim berkelompok / batch).
-// Produk lama tidak dihapus saat sinkronisasi.
 async function syncHaybiProducts(env) {
   const result = await haybiRequest(env, "/produk");
 
@@ -282,7 +281,53 @@ async function syncHaybiProducts(env) {
   };
 }
 
-async function repriceAll(env) {   const db = env.DB;    // Perbarui harga modal dan harga jual untuk produk yang sudah punya harga   await db.prepare(`     UPDATE product_prices     SET buy_price = c.cost,         sell_price = ((c.cost + MAX(c.cost * 5 / 100, 300)) + 99) / 100 * 100     FROM (       SELECT p.id AS pid, pp.provider_cost_price AS cost       FROM products p       JOIN provider_products pp         ON pp.provider_product_code = p.provider_product_code        AND pp.provider_id = 'haybi'       WHERE pp.provider_cost_price IS NOT NULL         AND pp.provider_cost_price > 0     ) AS c     WHERE product_prices.product_id = c.pid       AND product_prices.is_active = 1   `).run();    // Beri harga untuk produk yang belum punya harga aktif   await db.prepare(`     INSERT INTO product_prices       (id, product_id, buy_price, sell_price, customer_fee, is_active)     SELECT lower(hex(randomblob(16))), p.id, pp.provider_cost_price,            ((pp.provider_cost_price + MAX(pp.provider_cost_price * 5 / 100, 300)) + 99) / 100 * 100,            0, 1     FROM products p     JOIN provider_products pp       ON pp.provider_product_code = p.provider_product_code      AND pp.provider_id = 'haybi'     WHERE pp.provider_cost_price IS NOT NULL       AND pp.provider_cost_price > 0       AND NOT EXISTS (         SELECT 1 FROM product_prices x         WHERE x.product_id = p.id AND x.is_active = 1       )   `).run(); }  export default {   // Dijalankan otomatis sesuai jadwal: ambil harga terbaru, lalu hitung ulang harga jual   async scheduled(event, env, ctx) {     ctx.waitUntil((async () => {       await syncHaybiProducts(env);       await repriceAll(env);     })());   },
+async function repriceAll(env) {
+  const db = env.DB;
+
+  await db.prepare(`
+    UPDATE product_prices
+    SET buy_price = c.cost,
+        sell_price = ((c.cost + MAX(c.cost * 5 / 100, 300)) + 99) / 100 * 100
+    FROM (
+      SELECT p.id AS pid, pp.provider_cost_price AS cost
+      FROM products p
+      JOIN provider_products pp
+        ON pp.provider_product_code = p.provider_product_code
+       AND pp.provider_id = 'haybi'
+      WHERE pp.provider_cost_price IS NOT NULL
+        AND pp.provider_cost_price > 0
+    ) AS c
+    WHERE product_prices.product_id = c.pid
+      AND product_prices.is_active = 1
+  `).run();
+
+  await db.prepare(`
+    INSERT INTO product_prices
+      (id, product_id, buy_price, sell_price, customer_fee, is_active)
+    SELECT lower(hex(randomblob(16))), p.id, pp.provider_cost_price,
+           ((pp.provider_cost_price + MAX(pp.provider_cost_price * 5 / 100, 300)) + 99) / 100 * 100,
+           0, 1
+    FROM products p
+    JOIN provider_products pp
+      ON pp.provider_product_code = p.provider_product_code
+     AND pp.provider_id = 'haybi'
+    WHERE pp.provider_cost_price IS NOT NULL
+      AND pp.provider_cost_price > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM product_prices x
+        WHERE x.product_id = p.id AND x.is_active = 1
+      )
+  `).run();
+}
+
+export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      await syncHaybiProducts(env);
+      await repriceAll(env);
+    })());
+  },
+
   async fetch(request, env) {
     const cors = corsHeaders(request, env);
 
@@ -312,8 +357,6 @@ async function repriceAll(env) {   const db = env.DB;    // Perbarui harga modal
         }, 200, cors.headers);
       }
 
-      // Callback dari HAYBI (hasil akhir transaksi).
-      // Status tidak dipercaya dari isi callback; dicek ulang ke HAYBI.
       if (
         request.method === "POST" &&
         path === "/api/haybi/callback"
@@ -326,7 +369,6 @@ async function repriceAll(env) {   const db = env.DB;    // Perbarui harga modal
         );
       }
 
-      // Katalog, pesanan, dan admin pesanan (lihat api.js)
       const apiResponse = await handleApi(
         request,
         env,
@@ -336,7 +378,6 @@ async function repriceAll(env) {   const db = env.DB;    // Perbarui harga modal
       );
       if (apiResponse) return apiResponse;
 
-      // Endpoint sinkronisasi khusus admin.
       if (
         request.method === "POST" &&
         path === "/api/haybi/sync"
@@ -357,7 +398,8 @@ async function repriceAll(env) {   const db = env.DB;    // Perbarui harga modal
           }, 401, cors.headers);
         }
 
-        const summary = await syncHaybiProducts(env);         await repriceAll(env);
+        const summary = await syncHaybiProducts(env);
+        await repriceAll(env);
 
         return json({
           success: true,
@@ -373,7 +415,19 @@ async function repriceAll(env) {   const db = env.DB;    // Perbarui harga modal
         }, 405, cors.headers);
       }
 
-      if (path === "/api/haybi/products" || path === "/api/haybi/status") {         if (           !env.ADMIN_API_TOKEN ||           request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN         ) {           return json({             success: false,             message: "Akses ditolak."           }, 401, cors.headers);         }       }        if (path === "/api/haybi/products") {
+      if (path === "/api/haybi/products" || path === "/api/haybi/status") {
+        if (
+          !env.ADMIN_API_TOKEN ||
+          request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN
+        ) {
+          return json({
+            success: false,
+            message: "Akses ditolak."
+          }, 401, cors.headers);
+        }
+      }
+
+      if (path === "/api/haybi/products") {
         const extra = {};
 
         const kategori = url.searchParams.get("kategori");
