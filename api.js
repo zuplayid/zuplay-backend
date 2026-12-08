@@ -1,8 +1,9 @@
 const PAYMENT_METHODS = ["qris", "dana", "gopay", "ovo", "shopeepay"];
+const SITE_URL = "https://zuplay.zuplay-id.workers.dev";
 
-async function readJson(request) {
+async function readJson(request, limit = 5000) {
   const text = await request.text();
-  if (text.length > 5000) return null;
+  if (text.length > limit) return null;
   try {
     return JSON.parse(text);
   } catch {
@@ -25,6 +26,80 @@ function history(db, orderId, oldStatus, newStatus, note) {
       (id, order_id, old_status, new_status, changed_by_type, note)
     VALUES (?, ?, ?, ?, 'system', ?)
   `).bind(crypto.randomUUID(), orderId, oldStatus, newStatus, note);
+}
+
+async function sha512Hex(text) {
+  const buf = await crypto.subtle.digest(
+    "SHA-512",
+    new TextEncoder().encode(text)
+  );
+  return Array.from(new Uint8Array(buf))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function safeEqual(a, b) {
+  a = String(a);
+  b = String(b);
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) {
+    r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return r === 0;
+}
+
+function midtransBase(env) {
+  return String(env.MIDTRANS_IS_PRODUCTION) === "true"
+    ? "https://app.midtrans.com"
+    : "https://app.sandbox.midtrans.com";
+}
+
+async function createSnap(env, orderNumber, amount, label, phone) {
+  if (!env.MIDTRANS_SERVER_KEY) return null;
+
+  const body = {
+    transaction_details: {
+      order_id: orderNumber,
+      gross_amount: amount
+    },
+    item_details: [
+      {
+        id: "item-1",
+        price: amount,
+        quantity: 1,
+        name: String(label).slice(0, 50)
+      }
+    ],
+    expiry: { unit: "minutes", duration: 60 },
+    callbacks: { finish: SITE_URL }
+  };
+
+  if (phone) body.customer_details = { phone };
+
+  try {
+    const res = await fetch(midtransBase(env) + "/snap/v1/transactions", {
+      method: "POST",
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Basic " + btoa(env.MIDTRANS_SERVER_KEY + ":")
+      },
+      body: JSON.stringify(body)
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data.redirect_url) {
+      console.log("Midtrans Snap gagal:", JSON.stringify(data).slice(0, 500));
+      return null;
+    }
+
+    return data;
+  } catch (e) {
+    console.log("Midtrans Snap error:", e.message);
+    return null;
+  }
 }
 
 async function sendToHaybi(env, db, orderId, orderNumber, haybiRequest, json, headers) {
@@ -142,7 +217,8 @@ export async function handleApi(request, env, url, headers, helpers) {
   if (
     !path.startsWith("/api/catalog") &&
     !path.startsWith("/api/orders") &&
-    !path.startsWith("/api/admin/orders")
+    !path.startsWith("/api/admin/orders") &&
+    !path.startsWith("/api/midtrans")
   ) {
     return null;
   }
@@ -263,6 +339,7 @@ export async function handleApi(request, env, url, headers, helpers) {
     const orderId = crypto.randomUUID();
     const orderNumber = newOrderNumber();
     const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const label = `${product.game_name} - ${product.name}`;
 
     await db.batch([
       db.prepare(`
@@ -282,7 +359,7 @@ export async function handleApi(request, env, url, headers, helpers) {
         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
       `).bind(
         crypto.randomUUID(), orderId, product.id,
-        `${product.game_name} - ${product.name}`, product.name,
+        label, product.name,
         product.sell_price, product.buy_price, product.sell_price,
         targetId, targetServer || null
       ),
@@ -297,15 +374,32 @@ export async function handleApi(request, env, url, headers, helpers) {
       history(db, orderId, null, "awaiting_payment", "Pesanan dibuat")
     ]);
 
+    // Minta halaman pembayaran ke Midtrans (jika kunci tersedia)
+    const snap = await createSnap(
+      env, orderNumber, product.sell_price, label, phone
+    );
+
+    if (snap) {
+      await db.prepare(`
+        UPDATE payments SET payment_url = ?, raw_response = ?, updated_at = ?
+        WHERE order_id = ?
+      `).bind(
+        snap.redirect_url,
+        JSON.stringify({ token: snap.token }).slice(0, 2000),
+        new Date().toISOString(),
+        orderId
+      ).run();
+    }
+
     return json({
       success: true,
       data: {
         order_number: orderNumber,
         status: "awaiting_payment",
-        product: `${product.game_name} - ${product.name}`,
+        product: label,
         total: product.sell_price,
         payment_method: paymentMethod,
-        payment_url: null
+        payment_url: snap ? snap.redirect_url : null
       }
     }, 201, headers);
   }
@@ -339,8 +433,135 @@ export async function handleApi(request, env, url, headers, helpers) {
     return json({ success: true, data: row }, 200, headers);
   }
 
-  if (method === "GET" && path === "/api/admin/orders") {     if (       !env.ADMIN_API_TOKEN ||       request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN     ) {       return json({         success: false,         message: "Akses ditolak."       }, 401, headers);     }      const rows = await db.prepare(`       SELECT o.order_number, o.status, o.grand_total, o.created_at,              o.paid_at, o.completed_at,              i.product_name_snapshot AS product,              i.unit_buy_price AS modal,              i.target_id, i.target_server       FROM orders o       LEFT JOIN order_items i ON i.order_id = o.id       ORDER BY o.created_at DESC       LIMIT 50     `).all();      return json({ success: true, data: rows.results }, 200, headers);   }    // Khusus admin: tandai lunas (untuk uji, sebelum Midtrans aktif)
-  // lalu kirim transaksi ke HAYBI
+  // Notifikasi pembayaran dari Midtrans
+  if (method === "POST" && path === "/api/midtrans/notification") {
+    const body = await readJson(request, 30000);
+    if (!body) {
+      return json({
+        success: false,
+        message: "Data tidak valid."
+      }, 400, headers);
+    }
+
+    const key = env.MIDTRANS_SIGNATURE_KEY || env.MIDTRANS_SERVER_KEY;
+    if (!key) {
+      return json({
+        success: false,
+        message: "Kunci Midtrans belum dikonfigurasi."
+      }, 503, headers);
+    }
+
+    const orderNumber = String(body.order_id || "");
+    const expected = await sha512Hex(
+      orderNumber +
+        String(body.status_code || "") +
+        String(body.gross_amount || "") +
+        key
+    );
+
+    if (!safeEqual(expected, String(body.signature_key || ""))) {
+      return json({
+        success: false,
+        message: "Signature tidak valid."
+      }, 403, headers);
+    }
+
+    const order = await db.prepare(
+      "SELECT id, status, grand_total FROM orders WHERE order_number = ?"
+    ).bind(orderNumber).first();
+
+    if (!order) {
+      return json({ success: true, message: "Pesanan tidak dikenal." }, 200, headers);
+    }
+
+    if (Number(body.gross_amount) !== Number(order.grand_total)) {
+      console.log("Midtrans: jumlah tidak cocok untuk", orderNumber);
+      return json({
+        success: false,
+        message: "Jumlah tidak cocok."
+      }, 400, headers);
+    }
+
+    const ts = String(body.transaction_status || "");
+    const fraud = String(body.fraud_status || "");
+    const isPaid =
+      ts === "settlement" ||
+      (ts === "capture" && (!fraud || fraud === "accept"));
+    const isFailed = ["deny", "cancel", "expire", "failure"].includes(ts);
+    const now = new Date().toISOString();
+
+    if (isPaid) {
+      if (order.status === "awaiting_payment" || order.status === "pending") {
+        await db.batch([
+          db.prepare(`
+            UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ?
+            WHERE id = ?
+          `).bind(now, now, order.id),
+          db.prepare(`
+            UPDATE payments
+            SET status = 'paid', paid_at = ?, raw_response = ?, updated_at = ?
+            WHERE order_id = ?
+          `).bind(now, JSON.stringify(body).slice(0, 4000), now, order.id),
+          history(db, order.id, order.status, "paid", "Dibayar via Midtrans")
+        ]);
+      }
+
+      if (["awaiting_payment", "pending", "paid"].includes(order.status)) {
+        await sendToHaybi(
+          env, db, order.id, orderNumber, haybiRequest, json, headers
+        );
+      }
+
+      return json({ success: true }, 200, headers);
+    }
+
+    if (isFailed && ["awaiting_payment", "pending"].includes(order.status)) {
+      const newStatus = ts === "expire" ? "expired" : "cancelled";
+      const payStatus = ts === "expire" ? "expired" : "failed";
+
+      await db.batch([
+        db.prepare(`
+          UPDATE orders SET status = ?, updated_at = ? WHERE id = ?
+        `).bind(newStatus, now, order.id),
+        db.prepare(`
+          UPDATE payments SET status = ?, raw_response = ?, updated_at = ?
+          WHERE order_id = ?
+        `).bind(payStatus, JSON.stringify(body).slice(0, 4000), now, order.id),
+        history(db, order.id, order.status, newStatus, `Midtrans: ${ts}`)
+      ]);
+    }
+
+    return json({ success: true }, 200, headers);
+  }
+
+  // Khusus admin: daftar pesanan
+  if (method === "GET" && path === "/api/admin/orders") {
+    if (
+      !env.ADMIN_API_TOKEN ||
+      request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN
+    ) {
+      return json({
+        success: false,
+        message: "Akses ditolak."
+      }, 401, headers);
+    }
+
+    const rows = await db.prepare(`
+      SELECT o.order_number, o.status, o.grand_total, o.created_at,
+             o.paid_at, o.completed_at,
+             i.product_name_snapshot AS product,
+             i.unit_buy_price AS modal,
+             i.target_id, i.target_server
+      FROM orders o
+      LEFT JOIN order_items i ON i.order_id = o.id
+      ORDER BY o.created_at DESC
+      LIMIT 50
+    `).all();
+
+    return json({ success: true, data: rows.results }, 200, headers);
+  }
+
+  // Khusus admin: tandai lunas (uji manual) lalu kirim transaksi ke HAYBI
   if (method === "POST" && path === "/api/admin/orders/mark-paid") {
     if (!env.ADMIN_API_TOKEN) {
       return json({
