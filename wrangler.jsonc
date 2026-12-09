@@ -3,7 +3,7 @@
   "name": "zuplay-backend",
   "main": "index.js",
   "compatibility_date": "2026-11-26",
-  "triggers": {     "crons": ["0 */6 * * *"]   },   "vars": {
+  "triggers": {     "crons": ["0 */6 * * *", "*/10 * * * *"]   },   "vars": {
     "HAYBI_BASE_URL": "https://haybi.id/api/h2h"
   },
   "d1_databases": [
