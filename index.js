@@ -321,7 +321,7 @@ async function repriceAll(env) {
 }
 
 export default {
-  async scheduled(event, env, ctx) {
+  async scheduled(event, env, ctx) { if (event.cron === "*/10 * * * *") { ctx.waitUntil(reconcileOrders(env, haybiRequest)); return; }
     ctx.waitUntil((async () => {
       await syncHaybiProducts(env);
       await repriceAll(env);
