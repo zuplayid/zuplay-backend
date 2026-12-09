@@ -102,7 +102,7 @@ async function createSnap(env, orderNumber, amount, label, phone) {
   }
 }
 
-async function sendToHaybi(env, db, orderId, orderNumber, haybiRequest, json, headers) {
+export async function sendToHaybi(env, db, orderId, orderNumber, haybiRequest, json, headers) {
   const existing = await db.prepare(
     "SELECT id FROM topup_transactions WHERE order_id = ? LIMIT 1"
   ).bind(orderId).first();
