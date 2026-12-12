@@ -369,7 +369,7 @@ export default {
         );
       }
 
-      const adminResponse = await handleAdminApi(request, env, url, cors.headers, { json, haybiRequest }); if (adminResponse) return adminResponse; const apiResponse = await handleApi(
+      const produkResponse = await handleProdukApi(request, env, url, cors.headers, { json }); if (produkResponse) return produkResponse; const adminResponse = await handleAdminApi(request, env, url, cors.headers, { json, haybiRequest }); if (adminResponse) return adminResponse; const apiResponse = await handleApi(
         request,
         env,
         url,
