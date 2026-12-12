@@ -281,7 +281,7 @@ async function syncHaybiProducts(env) {
   };
 }
 
-async function repriceAll(env) {
+async function repriceAllLama(env) {
   const db = env.DB;
 
   await db.prepare(`
