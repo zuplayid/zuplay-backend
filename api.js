@@ -397,7 +397,7 @@ export async function handleApi(request, env, url, headers, helpers) {
         order_number: orderNumber,
         status: "awaiting_payment",
         product: label,
-        total: product.sell_price,
+        total: totalBayar,
         payment_method: paymentMethod,
         payment_url: snap ? snap.redirect_url : null
       }
