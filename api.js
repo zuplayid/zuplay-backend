@@ -349,7 +349,7 @@ export async function handleApi(request, env, url, headers, helpers) {
         VALUES (?, ?, ?, 'game_topup', 'awaiting_payment', ?, ?, ?)
       `).bind(
         orderId, orderNumber, phone,
-        product.sell_price, product.sell_price, expires
+        product.sell_price, totalBayar, expires
       ),
       db.prepare(`
         INSERT INTO order_items
