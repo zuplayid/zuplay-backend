@@ -178,7 +178,7 @@ export async function sendToHaybi(env, db, orderId, orderNumber, haybiRequest, j
     topupStatus = "processing";
     orderStatus = "processing";
   } else {
-    topupStatus = "failed";
+    topupStatus = "failed"; await catatNotif(db, { order_id: orderId, type: "transaksi_gagal", title: "Transaksi gagal", message: orderNumber + " gagal diproses HAYBI" }); await catatNotif(db, { order_id: orderId, type: "transaksi_gagal", title: "Transaksi gagal", message: orderNumber + " gagal diproses HAYBI" });
     orderStatus = "failed";
   }
 
