@@ -369,7 +369,7 @@ export default {
         );
       }
 
-      const promoAdminResponse = await handlePromoAdmin(request, env, url, cors.headers, { json }); if (promoAdminResponse) return promoAdminResponse; const produkResponse = await handleProdukApi(request, env, url, cors.headers, { json }); if (produkResponse) return produkResponse; const adminResponse = await handleAdminApi(request, env, url, cors.headers, { json, haybiRequest }); if (adminResponse) return adminResponse; const apiResponse = await handleApi(
+      const notifResponse = await handleNotifAdmin(request, env, url, cors.headers, { json }); if (notifResponse) return notifResponse; const promoAdminResponse = await handlePromoAdmin(request, env, url, cors.headers, { json }); if (promoAdminResponse) return promoAdminResponse; const produkResponse = await handleProdukApi(request, env, url, cors.headers, { json }); if (produkResponse) return produkResponse; const adminResponse = await handleAdminApi(request, env, url, cors.headers, { json, haybiRequest }); if (adminResponse) return adminResponse; const apiResponse = await handleApi(
         request,
         env,
         url,
