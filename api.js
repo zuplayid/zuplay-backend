@@ -1,4 +1,4 @@
-import { hitungDiskon, cariPromo } from "./promo-api.js"; const PAYMENT_METHODS = ["qris", "dana", "gopay", "ovo", "shopeepay"];
+import { hitungDiskon, cariPromo } from "./promo-api.js"; import { catatNotif } from "./notif-api.js"; const PAYMENT_METHODS = ["qris", "dana", "gopay", "ovo", "shopeepay"];
 const SITE_URL = "https://zuplay.zuplay-id.workers.dev";
 
 async function readJson(request, limit = 5000) {
