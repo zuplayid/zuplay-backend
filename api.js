@@ -490,7 +490,7 @@ export async function handleApi(request, env, url, headers, helpers) {
     const isFailed = ["deny", "cancel", "expire", "failure"].includes(ts);
     const now = new Date().toISOString();
 
-    if (isPaid) {
+    if (isPaid) { await catatNotif(db, { order_id: order.id, type: "pembayaran_berhasil", title: "Pembayaran berhasil", message: orderNumber + " sudah dibayar, diteruskan ke HAYBI" });
       if (order.status === "awaiting_payment" || order.status === "pending") {
         await db.batch([
           db.prepare(`
