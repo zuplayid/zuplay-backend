@@ -376,7 +376,7 @@ export async function handleApi(request, env, url, headers, helpers) {
 
     // Minta halaman pembayaran ke Midtrans (jika kunci tersedia)
     const snap = await createSnap(
-      env, orderNumber, product.sell_price, label, phone
+      env, orderNumber, totalBayar, label, phone
     );
 
     if (snap) {
