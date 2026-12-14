@@ -369,7 +369,7 @@ export async function handleApi(request, env, url, headers, helpers) {
         VALUES (?, ?, ?, ?, 'pending', ?)
       `).bind(
         crypto.randomUUID(), orderId, paymentMethod,
-        product.sell_price, expires
+        totalBayar, expires
       ),
       history(db, orderId, null, "awaiting_payment", "Pesanan dibuat")
     ]);
