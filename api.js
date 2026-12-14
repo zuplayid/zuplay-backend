@@ -336,7 +336,7 @@ export async function handleApi(request, env, url, headers, helpers) {
       }, 400, headers);
     }
 
-    const orderId = crypto.randomUUID();
+    const promoKode = String(body.promo_code || "").trim(); const promo = promoKode ? await cariPromo(db, promoKode) : null; const diskon = hitungDiskon(promo, product.sell_price); const totalBayar = product.sell_price - diskon; const orderId = crypto.randomUUID();
     const orderNumber = newOrderNumber();
     const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const label = `${product.game_name} - ${product.name}`;
