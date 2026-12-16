@@ -1,0 +1,20 @@
+export async function handleCatalogPulsa(request, env, url, headers, helpers) {
+  const { json } = helpers;
+  if (url.pathname !== "/api/catalog/pulsa" || request.method !== "GET") return null;
+
+  const op = (url.searchParams.get("op") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
+  const tipe = url.searchParams.get("type") === "kuota" ? "kuota" : "pulsa";
+  if (!op) return json({ success: false, message: "Parameter op wajib diisi." }, 400, headers);
+
+  const rows = await env.DB.prepare(`
+    SELECT p.code, p.name, pr.sell_price
+    FROM products p
+    JOIN games g ON g.id = p.game_id
+    JOIN product_prices pr ON pr.product_id = p.id AND pr.is_active = 1
+    WHERE g.slug = ? AND p.product_type = ? AND p.is_active = 1
+    ORDER BY pr.sell_price ASC
+    LIMIT 200
+  `).bind("pulsa-" + op, tipe).all();
+
+  return json({ success: true, data: rows.results }, 200, headers);
+}
