@@ -266,7 +266,7 @@ export async function handleApi(request, env, url, headers, helpers) {
       JOIN product_prices pr
         ON pr.product_id = p.id AND pr.is_active = 1
       WHERE g.slug = ? AND p.is_active = 1
-      ORDER BY (CASE WHEN p.name LIKE '%MEMBER%' THEN 0 ELSE 1 END), pr.sell_price ASC
+      ORDER BY (CASE WHEN g.slug = 'free-fire' AND p.name LIKE '%MEMBER%' THEN 0 ELSE 1 END), pr.sell_price ASC
     `).bind(slug).all();
 
     return json({ success: true, data: rows.results }, 200, headers);
