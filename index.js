@@ -372,6 +372,23 @@ export default {
           json
         );
       }
+          if (request.method === "POST" && path === "/api/sandeva/callback") {
+      const body = await request.text();
+      const apikey = env.SANDEVA_API_KEY || "";
+      const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(apikey));
+      const keyHex = [...new Uint8Array(hashBuf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(keyHex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+      const hex = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      if (hex !== (request.headers.get("X-Sandeva-Signature") || "")) {
+        return json({ success: false, message: "Signature tidak valid" }, 401, cors.headers);
+      }
+      const data = JSON.parse(body);
+      const cek = await fetch(`https://sandevapay.biz.id/api/public/status?apikey=${encodeURIComponent(apikey)}&id=${encodeURIComponent(data.id)}`);
+      const st = await cek.json();
+      console.log("sandeva callback", data.id, st.status);
+      return new Response("OK", { status: 200 });
+    }
 
       const sysResponse = await handleSystemAdmin(request, env, url, cors.headers, { json, haybiRequest }); if (sysResponse) return sysResponse; const productAdminRes = await handleProductAdmin(request, env, url, cors.headers, { json }); if (productAdminRes) return productAdminRes; const gameAdminRes = await handleGameAdmin(request, env, url, cors.headers, { json }); if (gameAdminRes) return gameAdminRes; const gameSyncRes = await handleGameSync(request, env, url, cors.headers, { json }); if (gameSyncRes) return gameSyncRes; const bannerRes = await handleBannerApi(request, env, url, cors.headers, { json }); if (bannerRes) return bannerRes; const catPulsa = await handleCatalogPulsa(request, env, url, cors.headers, { json }); if (catPulsa) return catPulsa; const pulsaResponse = await handlePulsaSync(request, env, url, cors.headers, { json }); if (pulsaResponse) return pulsaResponse; const logResponse = await handleLogAdmin(request, env, url, cors.headers, { json }); if (logResponse) return logResponse; const supResponse = await handleSupportApi(request, env, url, cors.headers, { json }); if (supResponse) return supResponse; const custResponse = await handleCustomerAdmin(request, env, url, cors.headers, { json }); if (custResponse) return custResponse; const finResponse = await handleFinanceAdmin(request, env, url, cors.headers, { json }); if (finResponse) return finResponse; const payResponse = await handlePaymentAdmin(request, env, url, cors.headers, { json }); if (payResponse) return payResponse; const siteResponse = await handleSiteApi(request, env, url, cors.headers, { json }); if (siteResponse) return siteResponse; const notifResponse = await handleNotifAdmin(request, env, url, cors.headers, { json }); if (notifResponse) return notifResponse; const promoAdminResponse = await handlePromoAdmin(request, env, url, cors.headers, { json }); if (promoAdminResponse) return promoAdminResponse; const produkResponse = await handleProdukApi(request, env, url, cors.headers, { json }); if (produkResponse) return produkResponse; const adminResponse = await handleAdminApi(request, env, url, cors.headers, { json, haybiRequest }); if (adminResponse) return adminResponse; const apiResponse = await handleApi(
         request,
