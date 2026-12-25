@@ -130,7 +130,7 @@ function corsHeaders(request, env) {
 
 async function haybiRequest(env, path, extra = {}, refId = null) {
   const username = env.HAYBI_USERNAME;
-  const apiKey = env.HAYBI_API_KEY;
+  const apiKey = env.HAY-BI_API_KEY;
   const baseUrl = (
     env.HAYBI_BASE_URL || HAYBI_DEFAULT_URL
   ).replace(/\/+$/, "");
@@ -273,6 +273,10 @@ async function syncHaybiProducts(env) {
   for (let i = 0; i < statements.length; i += 50) {
     await db.batch(statements.slice(i, i + 50));
   }
+    await db.prepare(`
+    UPDATE provider_products SET is_active = 0
+    WHERE provider_id = ? AND synced_at < ?
+  `).bind(providerId, now).run();
 
   return {
     total_dari_haybi: result.data.length,
