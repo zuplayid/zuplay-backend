@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "zuplay-backend",  "observability": { "logs": { "enabled": true } },,
+  "name": "zuplay-backend",  "observability": { "logs": { "enabled": true } },
   "main": "index.js",
   "compatibility_date": "2026-11-26",
   "triggers": {     "crons": ["5,15,25,35,45,55 * * * *", "*/10 * * * *"]   },   "vars": {
