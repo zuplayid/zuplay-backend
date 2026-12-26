@@ -655,3 +655,42 @@ async function createSandeva(env, orderNumber, amount, label) {
     return null;
   }
 }
+
+
+export async function handleSandevaPaid(env, st, haybiRequest, headers) {
+  const db = env.DB;
+  const out = (obj, status) => new Response(JSON.stringify(obj), {
+    status,
+    headers: { ...headers, "Content-Type": "application/json" }
+  });
+
+  const ref = String(st.ref || "");
+  const order = await db.prepare(
+    "SELECT id, status, grand_total FROM orders WHERE order_number = ?"
+  ).bind(ref).first();
+
+  if (!order) return out({ success: true, message: "pesanan tidak dikenal" }, 200);
+
+  if (Number(st.total) !== Number(order.grand_total)) {
+    console.log("Sandeva: jumlah tidak cocok", ref);
+    return out({ success: false, message: "Jumlah tidak cocok." }, 400);
+  }
+
+  if (!["awaiting_payment", "pending"].includes(order.status)) {
+    return out({ success: true, message: "sudah diproses" }, 200);
+  }
+
+  const now = new Date().toISOString();
+  await db.batch([
+    db.prepare("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ?")
+      .bind(now, now, order.id),
+    db.prepare("UPDATE payments SET status = 'paid', paid_at = ?, updated_at = ? WHERE order_id = ?")
+      .bind(now, now, order.id),
+    history(db, order.id, order.status, "paid", "Dibayar via Sandeva Pay")
+  ]);
+
+  return await sendToHaybi(
+    env, db, order.id, ref, haybiRequest,
+    (o, s) => out(o, s), headers
+  );
+}
