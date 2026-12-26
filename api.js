@@ -375,7 +375,7 @@ export async function handleApi(request, env, url, headers, helpers) {
     ]);
 
     // Minta halaman pembayaran ke Midtrans (jika kunci tersedia)
-    await catatNotif(db, { order_id: orderId, type: "pesanan_baru", title: "Pesanan baru", message: orderNumber + " menunggu pembayaran" }); const snap = await createSnap(
+    await catatNotif(db, { order_id: orderId, type: "pesanan_baru", title: "Pesanan baru", message: orderNumber + " menunggu pembayaran" }); const snap = await createSandeva(
       env, orderNumber, totalBayar, label, phone
     );
 
@@ -622,4 +622,36 @@ export async function handleApi(request, env, url, headers, helpers) {
     success: false,
     message: "Endpoint tidak ditemukan."
   }, 404, headers);
+}
+
+
+async function createSandeva(env, orderNumber, amount, label) {
+  if (!env.SANDEVA_API_KEY) return null;
+
+  const q = new URLSearchParams({
+    amount: String(amount),
+    ref: orderNumber,
+    note: String(label).slice(0, 60)
+  });
+
+  try {
+    const res = await fetch("https://sandevapay.biz.id/api/public/create?" + q.toString(), {
+      headers: { "apikey": env.SANDEVA_API_KEY, "Accept": "application/json" }
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data.id) {
+      console.log("Sandeva create gagal:", JSON.stringify(data).slice(0, 300));
+      return null;
+    }
+
+    return {
+      redirect_url: data.pay_url,
+      token: data.id,
+      total: data.total
+    };
+  } catch (e) {
+    console.log("Sandeva create error:", e.message);
+    return null;
+  }
 }
