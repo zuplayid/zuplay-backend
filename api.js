@@ -731,7 +731,7 @@ export async function handleCekNama(env, url, haybiRequest, headers) {
     );
 
     let nama = result.status === "sukses" ? String(result.sn || "").trim() : ""; for (let i = 0; !nama && i < 8; i++) { await new Promise((r) => setTimeout(r, 1000)); const row = await env.DB.prepare("SELECT nama FROM cek_nama WHERE ref_id = ?").bind(refId).first(); if (row && row.nama) nama = row.nama; }
-    console.log("cek nama raw:", JSON.stringify(result).slice(0, 500)); if (result.status !== "sukses" || !nama) {
+    console.log("cek nama raw:", JSON.stringify(result).slice(0, 500)); if (!nama) {
       return out({ success: false, message: "Nama tidak ditemukan." }, 404);
     }
 
