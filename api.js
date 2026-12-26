@@ -337,7 +337,7 @@ export async function handleApi(request, env, url, headers, helpers) {
     }
 
     const sepuluhMenitLalu = new Date(Date.now() - 10 * 60 * 1000).toISOString(); const jumlahBaru = await db.prepare("SELECT COUNT(*) AS n FROM order_items WHERE target_id = ? AND created_at >= ?").bind(targetId, sepuluhMenitLalu).first(); if (jumlahBaru && jumlahBaru.n >= 5) { return json({ success: false, message: "Terlalu banyak pesanan. Coba lagi dalam 10 menit." }, 429, headers); } const promoKode = String(body.promo_code || "").trim();
-    const orderNumber = newOrderNumber(); const orderId = crypto.randomUUID(); const totalBayar = e, 1000);
+    const orderNumber = newOrderNumber(); const orderId = crypto.randomUUID(); const totalBayar = Math.max(product.sell_price, 1000);
     const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const label = `${product.game_name} - ${product.name}`;
 
