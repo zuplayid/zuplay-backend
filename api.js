@@ -694,3 +694,49 @@ export async function handleSandevaPaid(env, st, haybiRequest, headers) {
     (o, s) => out(o, s), headers
   );
 }
+
+
+export async function handleCekNama(env, url, haybiRequest, headers) {
+  const out = (obj, status) => new Response(JSON.stringify(obj), {
+    status,
+    headers: { ...headers, "Content-Type": "application/json" }
+  });
+
+  const game = String(url.searchParams.get("game") || "").trim().toUpperCase().slice(0, 60);
+  const id = String(url.searchParams.get("id") || "").trim();
+  const zone = String(url.searchParams.get("zone") || "").trim();
+
+  if (!game || !/^\d{4,20}$/.test(id) || (zone && !/^\d{1,6}$/.test(zone))) {
+    return out({ success: false, message: "Data tidak valid." }, 400);
+  }
+
+  const pp = await env.DB.prepare(`
+    SELECT provider_product_code FROM provider_products
+    WHERE provider_id = 'haybi' AND is_active = 1
+      AND UPPER(provider_product_name) = ?
+    LIMIT 1
+  `).bind("CEK USERNAME " + game).first();
+
+  if (!pp) {
+    return out({ success: false, message: "Cek nama untuk game ini belum tersedia." }, 404);
+  }
+
+  try {
+    const refId = "CN" + Date.now() + Math.floor(Math.random() * 1000);
+    const result = await haybiRequest(
+      env,
+      "/transaksi",
+      { produk: pp.provider_product_code, no_tujuan: id + zone },
+      refId
+    );
+
+    const nama = String(result.sn || result.pesan || "").trim();
+    if (result.status !== "sukses" || !nama) {
+      return out({ success: false, message: "Nama tidak ditemukan." }, 404);
+    }
+
+    return out({ success: true, nama }, 200);
+  } catch (e) {
+    return out({ success: false, message: "Gagal cek nama." }, 502);
+  }
+}
