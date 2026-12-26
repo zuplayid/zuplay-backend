@@ -366,7 +366,7 @@ export default {
         request.method === "POST" &&
         path === "/api/haybi/callback"
       ) {
-        return await handleHaybiCallback(
+        { const c = await request.clone().json().catch(() => null); if (c && String(c.ref_id || "").startsWith("CN") && c.status === "sukses" && c.sn) { await env.DB.prepare("INSERT OR REPLACE INTO cek_nama (ref_id, nama, created_at) VALUES (?, ?, ?)").bind(String(c.ref_id), String(c.sn), new Date().toISOString()).run(); } } return await handleHaybiCallback(
           request,
           env,
           haybiRequest,
