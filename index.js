@@ -386,7 +386,7 @@ export default {
       const data = JSON.parse(body);
       const cek = await fetch(`https://sandevapay.biz.id/api/public/status?apikey=${encodeURIComponent(apikey)}&id=${encodeURIComponent(data.id)}`);
       const st = await cek.json();
-      console.log("sandeva callback", data.id, st.status);
+      if (st.status !== "paid") return new Response("belum paid", { status: 200 }); return await handleSandevaPaid(env, st, haybiRequest, cors.headers);
       return new Response("OK", { status: 200 });
     }
 
