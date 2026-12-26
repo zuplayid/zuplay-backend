@@ -740,3 +740,73 @@ export async function handleCekNama(env, url, haybiRequest, headers) {
     return out({ success: false, message: "Gagal cek nama." }, 502);
   }
 }
+
+
+export async function handleCekNama2(env, url, haybiRequest, headers) {
+  const out = (obj, status) => new Response(JSON.stringify(obj), {
+    status,
+    headers: { ...headers, "Content-Type": "application/json" }
+  });
+
+  const game = String(url.searchParams.get("game") || "").trim().toUpperCase().slice(0, 60);
+  const id = String(url.searchParams.get("id") || "").trim();
+  const zone = String(url.searchParams.get("zone") || "").trim();
+
+  if (!game || !/^\d{4,20}$/.test(id) || (zone && !/^\d{1,6}$/.test(zone))) {
+    return out({ success: false, message: "Data tidak valid." }, 400);
+  }
+
+  const norm = (s) => String(s).toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean)
+    .map((w) => (w.length > 3 && w.endsWith("S") ? w.slice(0, -1) : w))
+    .filter((w) => !["CEK", "NAMA", "USERNAME"].includes(w));
+
+  const alias = { AOV: "ARENA OF VALOR", COD: "CALL OF DUTY", HOK: "HONOR OF KINGS", ML: "MOBILE LEGEND", MLBB: "MOBILE LEGEND" };
+  const gameWords = norm(alias[game] || game);
+
+  const rows = await env.DB.prepare(`
+    SELECT provider_product_code, provider_product_name FROM provider_products
+    WHERE provider_id = 'haybi' AND is_active = 1
+      AND UPPER(provider_product_name) LIKE 'CEK%USERNAME%'
+  `).all();
+
+  let best = null;
+  let bestScore = 0;
+  for (const r of rows.results || []) {
+    const words = norm(r.provider_product_name);
+    if (!words.length) continue;
+    const cocok = words.every((w) => gameWords.includes(w));
+    if (cocok && words.length > bestScore) {
+      best = r;
+      bestScore = words.length;
+    }
+  }
+
+  if (!best) {
+    return out({ success: false, message: "Cek nama untuk game ini belum tersedia." }, 404);
+  }
+
+  try {
+    const refId = "CN" + Date.now() + Math.floor(Math.random() * 1000);
+    const result = await haybiRequest(
+      env,
+      "/transaksi",
+      { produk: best.provider_product_code, no_tujuan: id + zone },
+      refId
+    );
+
+    let nama = result.status === "sukses" ? String(result.sn || "").trim() : "";
+    for (let i = 0; !nama && i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const row = await env.DB.prepare("SELECT nama FROM cek_nama WHERE ref_id = ?").bind(refId).first();
+      if (row && row.nama) nama = row.nama;
+    }
+
+    if (!nama) {
+      return out({ success: false, message: "Nama tidak ditemukan." }, 404);
+    }
+
+    return out({ success: true, nama }, 200);
+  } catch (e) {
+    return out({ success: false, message: "Gagal cek nama." }, 502);
+  }
+}
