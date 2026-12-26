@@ -373,7 +373,7 @@ export default {
           json
         );
       }
-          if (request.method === "POST" && path === "/api/sandeva/callback") {
+          if (request.method === "GET" && path === "/api/catalog/cek-nama") { return await handleCekNama(env, new URL(request.url), haybiRequest, cors.headers); } if (request.method === "POST" && path === "/api/sandeva/callback") {
       const body = await request.text();
       const apikey = env.SANDEVA_API_KEY || "";
       const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(apikey));
