@@ -85,7 +85,7 @@ async function createSandeva(env, orderNumber, amount, label) {
       token: data.id,
       total: data.total,
       qr_string: pick(data, ["qr_string", "qris", "qr_code", "qr", "qrcode"]),
-      qr_image: pick(data, [      qr_image: pick(data, ["qris_image", "qr_image", "qr_url", "qr_img", "qr_base64", "image"]), "qr_img", "qr_base64", "image"])
+      qr_image: pick(data, ["qr_image", "qr_url", "qr_img", "qr_base64", "image"])
     };
   } catch (e) {
     console.log("Sandeva create error:", e.message);
