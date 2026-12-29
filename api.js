@@ -4,6 +4,9 @@ import { catatNotif } from "./notif-api.js";
 const PAYMENT_METHODS = ["qris", "dana", "gopay", "ovo", "shopeepay"];
 const SITE_URL = "https://zuplay.zuplay-id.workers.dev";
 
+// Sandeva boleh menambah biaya kecil (saat ini Rp1) yang ditanggung pembeli
+const SANDEVA_FEE_TOLERANCE = 10;
+
 async function readJson(request, limit = 5000) {
   const text = await request.text();
   if (text.length > limit) return null;
@@ -78,14 +81,12 @@ async function createSandeva(env, orderNumber, amount, label) {
       return null;
     }
 
-    console.log("Sandeva create ok:", JSON.stringify(data).slice(0, 1500));
-
     return {
       redirect_url: pick(data, ["pay_url", "payment_url", "url"]),
       token: data.id,
-      total: data.total,
-      qr_string: pick(data, ["qr_string", "qris", "qr_code", "qr", "qrcode"]),
-      qr_image: pick(data, ["qr_image", "qr_url", "qr_img", "qr_base64", "image"])
+      total: Number(data.total) || null,
+      qr_string: pick(data, ["qris", "qr_string", "qr_code", "qr"]),
+      qr_image: pick(data, ["qris_image", "qr_image", "qr_url", "qr_img"])
     };
   } catch (e) {
     console.log("Sandeva create error:", e.message);
@@ -633,8 +634,11 @@ export async function handleSandevaPaid(env, st, haybiRequest, headers) {
 
   if (!order) return out({ success: true, message: "pesanan tidak dikenal" }, 200);
 
-  if (Number(st.total) !== Number(order.grand_total)) {
-    console.log("Sandeva: jumlah tidak cocok", ref);
+  // Terima jika jumlah sama, atau selisih hanya biaya kecil dari Sandeva
+  const dibayar = Number(st.total);
+  const harga = Number(order.grand_total);
+  if (!(dibayar >= harga && dibayar - harga <= SANDEVA_FEE_TOLERANCE)) {
+    console.log("Sandeva: jumlah tidak cocok", ref, dibayar, harga);
     return out({ success: false, message: "Jumlah tidak cocok." }, 400);
   }
 
