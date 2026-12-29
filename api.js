@@ -1,4 +1,7 @@
-import { hitungDiskon, cariPromo } from "./promo-api.js"; import { catatNotif } from "./notif-api.js"; const PAYMENT_METHODS = ["qris", "dana", "gopay", "ovo", "shopeepay"];
+import { hitungDiskon, cariPromo } from "./promo-api.js";
+import { catatNotif } from "./notif-api.js";
+
+const PAYMENT_METHODS = ["qris", "dana", "gopay", "ovo", "shopeepay"];
 const SITE_URL = "https://zuplay.zuplay-id.workers.dev";
 
 async function readJson(request, limit = 5000) {
@@ -14,7 +17,7 @@ async function readJson(request, limit = 5000) {
 function newOrderNumber() {
   const d = new Date().toISOString().slice(2, 10).replace(/-/g, "");
   const rnd = Array.from(crypto.getRandomValues(new Uint8Array(5)))
-    .map(b => b.toString(36).toUpperCase().padStart(2, "0"))
+    .map((b) => b.toString(36).toUpperCase().padStart(2, "0"))
     .join("")
     .slice(0, 8);
   return `ZP-${d}-${rnd}`;
@@ -29,12 +32,9 @@ function history(db, orderId, oldStatus, newStatus, note) {
 }
 
 async function sha512Hex(text) {
-  const buf = await crypto.subtle.digest(
-    "SHA-512",
-    new TextEncoder().encode(text)
-  );
+  const buf = await crypto.subtle.digest("SHA-512", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf))
-    .map(b => b.toString(16).padStart(2, "0"))
+    .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
@@ -49,55 +49,46 @@ function safeEqual(a, b) {
   return r === 0;
 }
 
-function midtransBase(env) {
-  return String(env.MIDTRANS_IS_PRODUCTION) === "true"
-    ? "https://app.midtrans.com"
-    : "https://app.sandbox.midtrans.com";
+// Ambil nilai pertama yang ada dari beberapa kemungkinan nama field
+function pick(obj, keys) {
+  for (const k of keys) {
+    if (obj && obj[k]) return obj[k];
+  }
+  return null;
 }
 
-async function createSnap(env, orderNumber, amount, label, phone) {
-  if (!env.MIDTRANS_SERVER_KEY) return null;
+// Membuat transaksi QRIS di Sandeva Pay
+async function createSandeva(env, orderNumber, amount, label) {
+  if (!env.SANDEVA_API_KEY) return null;
 
-  const body = {
-    transaction_details: {
-      order_id: orderNumber,
-      gross_amount: amount
-    },
-    item_details: [
-      {
-        id: "item-1",
-        price: amount,
-        quantity: 1,
-        name: String(label).slice(0, 50)
-      }
-    ],
-    expiry: { unit: "minutes", duration: 60 },
-    callbacks: { finish: SITE_URL }
-  };
-
-  if (phone) body.customer_details = { phone };
+  const q = new URLSearchParams({
+    amount: String(amount),
+    ref: orderNumber,
+    note: String(label).slice(0, 60)
+  });
 
   try {
-    const res = await fetch(midtransBase(env) + "/snap/v1/transactions", {
-      method: "POST",
-      headers: {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "Authorization": "Basic " + btoa(env.MIDTRANS_SERVER_KEY + ":")
-      },
-      body: JSON.stringify(body)
+    const res = await fetch("https://sandevapay.biz.id/api/public/create?" + q.toString(), {
+      headers: { apikey: env.SANDEVA_API_KEY, Accept: "application/json" }
     });
-
     const data = await res.json().catch(() => ({}));
 
-    if (!res.ok || !data.redirect_url) {
-      console.log("Midtrans Snap gagal:", JSON.stringify(data).slice(0, 500));
+    if (!res.ok || !data.id) {
+      console.log("Sandeva create gagal:", JSON.stringify(data).slice(0, 300));
       return null;
     }
 
-    return data;
+    console.log("Sandeva create ok:", JSON.stringify(data).slice(0, 1500));
+
+    return {
+      redirect_url: pick(data, ["pay_url", "payment_url", "url"]),
+      token: data.id,
+      total: data.total,
+      qr_string: pick(data, ["qr_string", "qris", "qr_code", "qr", "qrcode"]),
+      qr_image: pick(data, ["qr_image", "qr_url", "qr_img", "qr_base64", "image"])
+    };
   } catch (e) {
-    console.log("Midtrans Snap error:", e.message);
+    console.log("Sandeva create error:", e.message);
     return null;
   }
 }
@@ -178,8 +169,14 @@ export async function sendToHaybi(env, db, orderId, orderNumber, haybiRequest, j
     topupStatus = "processing";
     orderStatus = "processing";
   } else {
-    topupStatus = "failed"; await catatNotif(db, { order_id: orderId, type: "transaksi_gagal", title: "Transaksi gagal", message: orderNumber + " gagal diproses HAYBI" }); await catatNotif(db, { order_id: orderId, type: "transaksi_gagal", title: "Transaksi gagal", message: orderNumber + " gagal diproses HAYBI" });
+    topupStatus = "failed";
     orderStatus = "failed";
+    await catatNotif(db, {
+      order_id: orderId,
+      type: "transaksi_gagal",
+      title: "Transaksi gagal",
+      message: orderNumber + " gagal diproses HAYBI"
+    });
   }
 
   const msg = String(result.pesan || "").slice(0, 500);
@@ -225,10 +222,7 @@ export async function handleApi(request, env, url, headers, helpers) {
 
   const db = env.DB;
   if (!db) {
-    return json({
-      success: false,
-      message: "Binding D1 DB belum tersedia."
-    }, 500, headers);
+    return json({ success: false, message: "Binding D1 DB belum tersedia." }, 500, headers);
   }
 
   // Daftar game aktif
@@ -253,10 +247,7 @@ export async function handleApi(request, env, url, headers, helpers) {
   if (method === "GET" && path === "/api/catalog/products") {
     const slug = (url.searchParams.get("game") || "").trim();
     if (!slug || slug.length > 80) {
-      return json({
-        success: false,
-        message: "Parameter game wajib diisi."
-      }, 400, headers);
+      return json({ success: false, message: "Parameter game wajib diisi." }, 400, headers);
     }
 
     const rows = await db.prepare(`
@@ -266,7 +257,7 @@ export async function handleApi(request, env, url, headers, helpers) {
       JOIN product_prices pr
         ON pr.product_id = p.id AND pr.is_active = 1
       WHERE g.slug = ? AND p.is_active = 1
-      ORDER BY (CASE WHEN  p.name LIKE '%MEMBER%' THEN 0 ELSE 1 END), pr.sell_price ASC
+      ORDER BY (CASE WHEN p.name LIKE '%MEMBER%' THEN 0 ELSE 1 END), pr.sell_price ASC
     `).bind(slug).all();
 
     return json({ success: true, data: rows.results }, 200, headers);
@@ -276,10 +267,7 @@ export async function handleApi(request, env, url, headers, helpers) {
   if (method === "POST" && path === "/api/orders") {
     const body = await readJson(request);
     if (!body) {
-      return json({
-        success: false,
-        message: "Data tidak valid."
-      }, 400, headers);
+      return json({ success: false, message: "Data tidak valid." }, 400, headers);
     }
 
     const code = String(body.product_code || "").trim();
@@ -291,24 +279,15 @@ export async function handleApi(request, env, url, headers, helpers) {
     const phone = /^[0-9+]{8,16}$/.test(phoneRaw) ? phoneRaw : null;
 
     if (!code || code.length > 60) {
-      return json({
-        success: false,
-        message: "Produk tidak valid."
-      }, 400, headers);
+      return json({ success: false, message: "Produk tidak valid." }, 400, headers);
     }
 
     if (!/^\d{4,20}$/.test(targetId)) {
-      return json({
-        success: false,
-        message: "ID pemain tidak valid."
-      }, 400, headers);
+      return json({ success: false, message: "ID pemain tidak valid." }, 400, headers);
     }
 
     if (targetServer && !/^\d{1,6}$/.test(targetServer)) {
-      return json({
-        success: false,
-        message: "Zone ID tidak valid."
-      }, 400, headers);
+      return json({ success: false, message: "Zone ID tidak valid." }, 400, headers);
     }
 
     const product = await db.prepare(`
@@ -323,21 +302,29 @@ export async function handleApi(request, env, url, headers, helpers) {
     `).bind(code).first();
 
     if (!product) {
-      return json({
-        success: false,
-        message: "Produk tidak ditemukan."
-      }, 404, headers);
+      return json({ success: false, message: "Produk tidak ditemukan." }, 404, headers);
     }
 
     if (product.game_name === "MOBILE LEGENDS" && !targetServer) {
-      return json({
-        success: false,
-        message: "Zone ID wajib diisi untuk Mobile Legends."
-      }, 400, headers);
+      return json({ success: false, message: "Zone ID wajib diisi untuk Mobile Legends." }, 400, headers);
     }
 
-    const sepuluhMenitLalu = new Date(Date.now() - 10 * 60 * 1000).toISOString(); const jumlahBaru = await db.prepare("SELECT COUNT(*) AS n FROM order_items WHERE target_id = ? AND created_at >= ?").bind(targetId, sepuluhMenitLalu).first(); if (jumlahBaru && jumlahBaru.n >= 5) { return json({ success: false, message: "Terlalu banyak pesanan. Coba lagi dalam 10 menit." }, 429, headers); } const promoKode = String(body.promo_code || "").trim();
-    const orderNumber = newOrderNumber(); const orderId = crypto.randomUUID(); const totalBayar = Math.max(product.sell_price, 1000);
+    // Batasi 5 pesanan per 10 menit per ID pemain
+    const sepuluhMenitLalu = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const jumlahBaru = await db.prepare(
+      "SELECT COUNT(*) AS n FROM order_items WHERE target_id = ? AND created_at >= ?"
+    ).bind(targetId, sepuluhMenitLalu).first();
+
+    if (jumlahBaru && jumlahBaru.n >= 5) {
+      return json({
+        success: false,
+        message: "Terlalu banyak pesanan. Coba lagi dalam 10 menit."
+      }, 429, headers);
+    }
+
+    const orderNumber = newOrderNumber();
+    const orderId = crypto.randomUUID();
+    const totalBayar = Math.max(product.sell_price, 1000);
     const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const label = `${product.game_name} - ${product.name}`;
 
@@ -347,10 +334,7 @@ export async function handleApi(request, env, url, headers, helpers) {
           (id, order_number, customer_phone, service_type, status,
            subtotal, grand_total, expires_at)
         VALUES (?, ?, ?, 'game_topup', 'awaiting_payment', ?, ?, ?)
-      `).bind(
-        orderId, orderNumber, phone,
-        product.sell_price, totalBayar, expires
-      ),
+      `).bind(orderId, orderNumber, phone, product.sell_price, totalBayar, expires),
       db.prepare(`
         INSERT INTO order_items
           (id, order_id, product_id, product_name_snapshot,
@@ -367,25 +351,32 @@ export async function handleApi(request, env, url, headers, helpers) {
         INSERT INTO payments
           (id, order_id, payment_method, amount, status, expired_at)
         VALUES (?, ?, ?, ?, 'pending', ?)
-      `).bind(
-        crypto.randomUUID(), orderId, paymentMethod,
-        totalBayar, expires
-      ),
+      `).bind(crypto.randomUUID(), orderId, paymentMethod, totalBayar, expires),
       history(db, orderId, null, "awaiting_payment", "Pesanan dibuat")
     ]);
 
-    // Minta halaman pembayaran ke Midtrans (jika kunci tersedia)
-    await catatNotif(db, { order_id: orderId, type: "pesanan_baru", title: "Pesanan baru", message: orderNumber + " menunggu pembayaran" }); const snap = await createSandeva(
-      env, orderNumber, totalBayar, label, phone
-    );
+    await catatNotif(db, {
+      order_id: orderId,
+      type: "pesanan_baru",
+      title: "Pesanan baru",
+      message: orderNumber + " menunggu pembayaran"
+    });
 
-    if (snap) {
+    // Minta QRIS dari Sandeva Pay
+    const sandeva = await createSandeva(env, orderNumber, totalBayar, label);
+
+    if (sandeva) {
       await db.prepare(`
         UPDATE payments SET payment_url = ?, raw_response = ?, updated_at = ?
         WHERE order_id = ?
       `).bind(
-        snap.redirect_url,
-        JSON.stringify({ token: snap.token }).slice(0, 2000),
+        sandeva.redirect_url,
+        JSON.stringify({
+          token: sandeva.token,
+          qr_string: sandeva.qr_string,
+          qr_image: sandeva.qr_image,
+          total: sandeva.total
+        }).slice(0, 4000),
         new Date().toISOString(),
         orderId
       ).run();
@@ -399,19 +390,57 @@ export async function handleApi(request, env, url, headers, helpers) {
         product: label,
         total: totalBayar,
         payment_method: paymentMethod,
-        payment_url: snap ? snap.redirect_url : null
+        payment_url: sandeva ? sandeva.redirect_url : null,
+        qr_string: sandeva ? sandeva.qr_string : null,
+        qr_image: sandeva ? sandeva.qr_image : null
       }
     }, 201, headers);
+  }
+
+  // Ambil data QRIS untuk halaman pembayaran (publik, nomor pesanan sebagai kunci)
+  if (method === "GET" && path === "/api/orders/payment") {
+    const orderNumber = (url.searchParams.get("order_number") || "").trim();
+    if (!orderNumber || orderNumber.length > 60) {
+      return json({ success: false, message: "order_number wajib diisi." }, 400, headers);
+    }
+
+    const row = await db.prepare(`
+      SELECT o.order_number, o.status, o.grand_total, p.payment_url, p.raw_response
+      FROM orders o
+      LEFT JOIN payments p ON p.order_id = o.id
+      WHERE o.order_number = ?
+      LIMIT 1
+    `).bind(orderNumber).first();
+
+    if (!row) {
+      return json({ success: false, message: "Pesanan tidak ditemukan." }, 404, headers);
+    }
+
+    let extra = {};
+    try {
+      extra = row.raw_response ? JSON.parse(row.raw_response) : {};
+    } catch {
+      extra = {};
+    }
+
+    return json({
+      success: true,
+      data: {
+        order_number: row.order_number,
+        status: row.status,
+        total: row.grand_total,
+        payment_url: row.payment_url || null,
+        qr_string: extra.qr_string || null,
+        qr_image: extra.qr_image || null
+      }
+    }, 200, headers);
   }
 
   // Cek status pesanan (publik, hanya data terbatas)
   if (method === "GET" && path === "/api/orders/status") {
     const orderNumber = (url.searchParams.get("order_number") || "").trim();
     if (!orderNumber || orderNumber.length > 60) {
-      return json({
-        success: false,
-        message: "order_number wajib diisi."
-      }, 400, headers);
+      return json({ success: false, message: "order_number wajib diisi." }, 400, headers);
     }
 
     const row = await db.prepare(`
@@ -424,46 +453,31 @@ export async function handleApi(request, env, url, headers, helpers) {
     `).bind(orderNumber).first();
 
     if (!row) {
-      return json({
-        success: false,
-        message: "Pesanan tidak ditemukan."
-      }, 404, headers);
+      return json({ success: false, message: "Pesanan tidak ditemukan." }, 404, headers);
     }
 
     return json({ success: true, data: row }, 200, headers);
   }
 
-  // Notifikasi pembayaran dari Midtrans
+  // Notifikasi pembayaran dari Midtrans (tidak dipakai lagi, dibiarkan agar tidak error)
   if (method === "POST" && path === "/api/midtrans/notification") {
     const body = await readJson(request, 30000);
     if (!body) {
-      return json({
-        success: false,
-        message: "Data tidak valid."
-      }, 400, headers);
+      return json({ success: false, message: "Data tidak valid." }, 400, headers);
     }
 
     const key = env.MIDTRANS_SIGNATURE_KEY || env.MIDTRANS_SERVER_KEY;
     if (!key) {
-      return json({
-        success: false,
-        message: "Kunci Midtrans belum dikonfigurasi."
-      }, 503, headers);
+      return json({ success: false, message: "Kunci Midtrans belum dikonfigurasi." }, 503, headers);
     }
 
     const orderNumber = String(body.order_id || "");
     const expected = await sha512Hex(
-      orderNumber +
-        String(body.status_code || "") +
-        String(body.gross_amount || "") +
-        key
+      orderNumber + String(body.status_code || "") + String(body.gross_amount || "") + key
     );
 
     if (!safeEqual(expected, String(body.signature_key || ""))) {
-      return json({
-        success: false,
-        message: "Signature tidak valid."
-      }, 403, headers);
+      return json({ success: false, message: "Signature tidak valid." }, 403, headers);
     }
 
     const order = await db.prepare(
@@ -476,22 +490,25 @@ export async function handleApi(request, env, url, headers, helpers) {
 
     if (Number(body.gross_amount) !== Number(order.grand_total)) {
       console.log("Midtrans: jumlah tidak cocok untuk", orderNumber);
-      return json({
-        success: false,
-        message: "Jumlah tidak cocok."
-      }, 400, headers);
+      return json({ success: false, message: "Jumlah tidak cocok." }, 400, headers);
     }
 
     const ts = String(body.transaction_status || "");
     const fraud = String(body.fraud_status || "");
     const isPaid =
-      ts === "settlement" ||
-      (ts === "capture" && (!fraud || fraud === "accept"));
+      ts === "settlement" || (ts === "capture" && (!fraud || fraud === "accept"));
     const isFailed = ["deny", "cancel", "expire", "failure"].includes(ts);
     const now = new Date().toISOString();
 
-    if (isPaid) { await catatNotif(db, { order_id: order.id, type: "pembayaran_berhasil", title: "Pembayaran berhasil", message: orderNumber + " sudah dibayar, diteruskan ke HAYBI" });
-      if (order.status === "awaiting_payment" || order.status === "pending") {
+    if (isPaid) {
+      await catatNotif(db, {
+        order_id: order.id,
+        type: "pembayaran_berhasil",
+        title: "Pembayaran berhasil",
+        message: orderNumber + " sudah dibayar, diteruskan ke HAYBI"
+      });
+
+      if (["awaiting_payment", "pending"].includes(order.status)) {
         await db.batch([
           db.prepare(`
             UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ?
@@ -507,9 +524,7 @@ export async function handleApi(request, env, url, headers, helpers) {
       }
 
       if (["awaiting_payment", "pending", "paid"].includes(order.status)) {
-        await sendToHaybi(
-          env, db, order.id, orderNumber, haybiRequest, json, headers
-        );
+        await sendToHaybi(env, db, order.id, orderNumber, haybiRequest, json, headers);
       }
 
       return json({ success: true }, 200, headers);
@@ -520,9 +535,8 @@ export async function handleApi(request, env, url, headers, helpers) {
       const payStatus = ts === "expire" ? "expired" : "failed";
 
       await db.batch([
-        db.prepare(`
-          UPDATE orders SET status = ?, updated_at = ? WHERE id = ?
-        `).bind(newStatus, now, order.id),
+        db.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?")
+          .bind(newStatus, now, order.id),
         db.prepare(`
           UPDATE payments SET status = ?, raw_response = ?, updated_at = ?
           WHERE order_id = ?
@@ -536,14 +550,8 @@ export async function handleApi(request, env, url, headers, helpers) {
 
   // Khusus admin: daftar pesanan
   if (method === "GET" && path === "/api/admin/orders") {
-    if (
-      !env.ADMIN_API_TOKEN ||
-      request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN
-    ) {
-      return json({
-        success: false,
-        message: "Akses ditolak."
-      }, 401, headers);
+    if (!env.ADMIN_API_TOKEN || request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN) {
+      return json({ success: false, message: "Akses ditolak." }, 401, headers);
     }
 
     const rows = await db.prepare(`
@@ -564,17 +572,11 @@ export async function handleApi(request, env, url, headers, helpers) {
   // Khusus admin: tandai lunas (uji manual) lalu kirim transaksi ke HAYBI
   if (method === "POST" && path === "/api/admin/orders/mark-paid") {
     if (!env.ADMIN_API_TOKEN) {
-      return json({
-        success: false,
-        message: "ADMIN_API_TOKEN belum dikonfigurasi."
-      }, 503, headers);
+      return json({ success: false, message: "ADMIN_API_TOKEN belum dikonfigurasi." }, 503, headers);
     }
 
     if (request.headers.get("X-Admin-Token") !== env.ADMIN_API_TOKEN) {
-      return json({
-        success: false,
-        message: "Akses ditolak."
-      }, 401, headers);
+      return json({ success: false, message: "Akses ditolak." }, 401, headers);
     }
 
     const body = await readJson(request);
@@ -585,10 +587,7 @@ export async function handleApi(request, env, url, headers, helpers) {
     ).bind(orderNumber).first();
 
     if (!order) {
-      return json({
-        success: false,
-        message: "Pesanan tidak ditemukan."
-      }, 404, headers);
+      return json({ success: false, message: "Pesanan tidak ditemukan." }, 404, headers);
     }
 
     if (!["awaiting_payment", "paid"].includes(order.status)) {
@@ -613,50 +612,13 @@ export async function handleApi(request, env, url, headers, helpers) {
       ]);
     }
 
-    return await sendToHaybi(
-      env, db, order.id, orderNumber, haybiRequest, json, headers
-    );
+    return await sendToHaybi(env, db, order.id, orderNumber, haybiRequest, json, headers);
   }
 
-  return json({
-    success: false,
-    message: "Endpoint tidak ditemukan."
-  }, 404, headers);
+  return json({ success: false, message: "Endpoint tidak ditemukan." }, 404, headers);
 }
 
-
-async function createSandeva(env, orderNumber, amount, label) {
-  if (!env.SANDEVA_API_KEY) return null;
-
-  const q = new URLSearchParams({
-    amount: String(amount),
-    ref: orderNumber,
-    note: String(label).slice(0, 60)
-  });
-
-  try {
-    const res = await fetch("https://sandevapay.biz.id/api/public/create?" + q.toString(), {
-      headers: { "apikey": env.SANDEVA_API_KEY, "Accept": "application/json" }
-    });
-    const data = await res.json().catch(() => ({}));
-
-    if (!res.ok || !data.id) {
-      console.log("Sandeva create gagal:", JSON.stringify(data).slice(0, 300));
-      return null;
-    }
-
-    return {
-      redirect_url: data.pay_url,
-      token: data.id,
-      total: data.total
-    };
-  } catch (e) {
-    console.log("Sandeva create error:", e.message);
-    return null;
-  }
-}
-
-
+// Dipanggil dari callback Sandeva Pay ketika pembayaran masuk
 export async function handleSandevaPaid(env, st, haybiRequest, headers) {
   const db = env.DB;
   const out = (obj, status) => new Response(JSON.stringify(obj), {
@@ -689,13 +651,10 @@ export async function handleSandevaPaid(env, st, haybiRequest, headers) {
     history(db, order.id, order.status, "paid", "Dibayar via Sandeva Pay")
   ]);
 
-  return await sendToHaybi(
-    env, db, order.id, ref, haybiRequest,
-    (o, s) => out(o, s), headers
-  );
+  return await sendToHaybi(env, db, order.id, ref, haybiRequest, (o, s) => out(o, s), headers);
 }
 
-
+// Cek nama (versi 1): cocok persis dengan nama produk CEK USERNAME <GAME>
 export async function handleCekNama(env, url, haybiRequest, headers) {
   const out = (obj, status) => new Response(JSON.stringify(obj), {
     status,
@@ -730,8 +689,15 @@ export async function handleCekNama(env, url, haybiRequest, headers) {
       refId
     );
 
-    let nama = result.status === "sukses" ? String(result.sn || "").trim() : ""; for (let i = 0; !nama && i < 100; i++) { await new Promise((r) => setTimeout(r, 1000)); const row = await env.DB.prepare("SELECT nama FROM cek_nama WHERE ref_id = ?").bind(refId).first(); if (row && row.nama) nama = row.nama; }
-    console.log("cek nama raw:", JSON.stringify(result).slice(0, 500)); if (!nama) {
+    let nama = result.status === "sukses" ? String(result.sn || "").trim() : "";
+    for (let i = 0; !nama && i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const row = await env.DB.prepare("SELECT nama FROM cek_nama WHERE ref_id = ?").bind(refId).first();
+      if (row && row.nama) nama = row.nama;
+    }
+    console.log("cek nama raw:", JSON.stringify(result).slice(0, 500));
+
+    if (!nama) {
       return out({ success: false, message: "Nama tidak ditemukan." }, 404);
     }
 
@@ -741,7 +707,7 @@ export async function handleCekNama(env, url, haybiRequest, headers) {
   }
 }
 
-
+// Cek nama (versi 2): mencocokkan nama game dengan kata-kata di nama produk
 export async function handleCekNama2(env, url, haybiRequest, headers) {
   const out = (obj, status) => new Response(JSON.stringify(obj), {
     status,
