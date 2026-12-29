@@ -325,7 +325,7 @@ export async function handleApi(request, env, url, headers, helpers) {
 
     const orderNumber = newOrderNumber();
     const orderId = crypto.randomUUID();
-    const totalBayar = Math.max(product.sell_price, 1000);
+        const totalBayar = Number(product.sell_price);
     const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const label = `${product.game_name} - ${product.name}`;
 
