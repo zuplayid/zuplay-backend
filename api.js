@@ -437,6 +437,46 @@ export async function handleApi(request, env, url, headers, helpers) {
     }, 200, headers);
   }
 
+  // Gambar QR dari Sandeva, diambil lewat backend (nomor pesanan sebagai kunci)
+  if (method === "GET" && path === "/api/orders/qr") {
+    const orderNumber = (url.searchParams.get("order_number") || "").trim();
+    if (!orderNumber || orderNumber.length > 60) {
+      return new Response("order_number wajib diisi", { status: 400, headers });
+    }
+
+    const row = await db.prepare(`
+      SELECT p.raw_response FROM orders o
+      LEFT JOIN payments p ON p.order_id = o.id
+      WHERE o.order_number = ?
+      LIMIT 1
+    `).bind(orderNumber).first();
+
+    let qrUrl = null;
+    try {
+      qrUrl = row && row.raw_response ? JSON.parse(row.raw_response).qr_image : null;
+    } catch {
+      qrUrl = null;
+    }
+
+    if (!qrUrl || !/^https:\/\/sandevapay\.biz\.id\//.test(qrUrl)) {
+      return new Response("QR tidak ditemukan", { status: 404, headers });
+    }
+
+    const res = await fetch(qrUrl);
+    if (!res.ok) {
+      return new Response("QR gagal diambil", { status: 502, headers });
+    }
+
+    return new Response(await res.arrayBuffer(), {
+      status: 200,
+      headers: {
+        ...headers,
+        "Content-Type": "image/svg+xml",
+        "Cache-Control": "no-store"
+      }
+    });
+  }
+
   // Cek status pesanan (publik, hanya data terbatas)
   if (method === "GET" && path === "/api/orders/status") {
     const orderNumber = (url.searchParams.get("order_number") || "").trim();
