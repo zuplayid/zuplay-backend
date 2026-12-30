@@ -231,7 +231,7 @@ export async function handleApi(request, env, url, headers, helpers) {
     const rows = await db.prepare(`
       SELECT g.slug, g.name, g.icon_url, g.is_popular
       FROM games g
-      WHERE g.is_active = 1
+            WHERE g.is_active = 1 AND g.service_type = 'game'
         AND EXISTS (
           SELECT 1 FROM products p
           JOIN product_prices pr
