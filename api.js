@@ -226,12 +226,20 @@ export async function handleApi(request, env, url, headers, helpers) {
     return json({ success: false, message: "Binding D1 DB belum tersedia." }, 500, headers);
   }
 
+  // Semua logo game dan pulsa untuk halaman depan (termasuk operator)
+  if (method === "GET" && path === "/api/catalog/logos") {
+    const rows = await db.prepare(`
+      SELECT name, icon_url FROM games WHERE is_active = 1
+    `).all();
+    return json({ success: true, data: rows.results }, 200, headers);
+  }
+
   // Daftar game aktif
   if (method === "GET" && path === "/api/catalog/games") {
     const rows = await db.prepare(`
       SELECT g.slug, g.name, g.icon_url, g.is_popular
       FROM games g
-            WHERE g.is_active = 1 AND g.service_type = 'game'
+      WHERE g.is_active = 1 AND g.service_type = 'game'
         AND EXISTS (
           SELECT 1 FROM products p
           JOIN product_prices pr
@@ -325,7 +333,7 @@ export async function handleApi(request, env, url, headers, helpers) {
 
     const orderNumber = newOrderNumber();
     const orderId = crypto.randomUUID();
-            const totalBayar = Math.max(product.sell_price, 1000);
+    const totalBayar = Math.max(product.sell_price, 1000);
     const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const label = `${product.game_name} - ${product.name}`;
 
