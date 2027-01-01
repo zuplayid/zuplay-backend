@@ -102,6 +102,7 @@ export async function handleProdukApi(request, env, url, headers, helpers) {
 
   const rute = [
     "/api/admin/margin", "/api/admin/games", "/api/admin/game/toggle",
+    "/api/admin/game/margin",
     "/api/admin/products", "/api/admin/price", "/api/admin/price/reset",
     "/api/admin/product/toggle"
   ];
@@ -163,6 +164,24 @@ export async function handleProdukApi(request, env, url, headers, helpers) {
       return json({ success: false, message: "Game tidak ditemukan." }, 404, headers);
     }
     return json({ success: true }, 200, headers);
+  }
+
+  if (path === "/api/admin/game/margin" && method === "POST") {
+    const b = await body(request);
+    const slug = String((b && b.slug) || "");
+    const raw = b && b.margin_persen;
+    const margin = raw === null || raw === "" || raw === undefined ? null : Number(raw);
+    if (margin !== null && (!Number.isFinite(margin) || margin < 0 || margin > 100)) {
+      return json({ success: false, message: "Margin harus 0 sampai 100 persen." }, 400, headers);
+    }
+    const r = await db.prepare(
+      "UPDATE games SET margin_persen = ?, updated_at = CURRENT_TIMESTAMP WHERE slug = ?"
+    ).bind(margin, slug).run();
+    if (!r.meta.changes) {
+      return json({ success: false, message: "Game tidak ditemukan." }, 404, headers);
+    }
+    await repriceAll(env);
+    return json({ success: true, data: { slug, margin_persen: margin } }, 200, headers);
   }
 
   if (path === "/api/admin/products" && method === "GET") {
