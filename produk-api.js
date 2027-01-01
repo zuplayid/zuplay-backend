@@ -33,9 +33,17 @@ async function bacaMargin(db) {
 }
 
 // Hitung ulang harga: modal ikut HAYBI, harga manual tidak ditimpa
+// Margin: pakai margin milik game (games.margin_persen) jika terisi,
+// kalau kosong pakai margin global dari zp_settings
 export async function repriceAll(env) {
   const db = env.DB;
   const m = await bacaMargin(db);
+
+  const rumusUpdate = `CAST((buy_price + MAX(buy_price * COALESCE((
+      SELECT g.margin_persen FROM products p
+      JOIN games g ON g.id = p.game_id
+      WHERE p.id = product_prices.product_id
+    ), ?) / 100.0, ?) + 99) / 100 AS INTEGER) * 100`;
 
   await db.prepare(`
     UPDATE product_prices
@@ -55,7 +63,7 @@ export async function repriceAll(env) {
 
   await db.prepare(`
     UPDATE product_prices
-    SET sell_price = CAST((buy_price + MAX(buy_price * ? / 100.0, ?) + 99) / 100 AS INTEGER) * 100
+    SET sell_price = ${rumusUpdate}
     WHERE is_active = 1 AND is_manual = 0
   `).bind(m.persen, m.min).run();
 
@@ -63,7 +71,7 @@ export async function repriceAll(env) {
   await db.prepare(`
     UPDATE product_prices
     SET is_manual = 0,
-        sell_price = CAST((buy_price + MAX(buy_price * ? / 100.0, ?) + 99) / 100 AS INTEGER) * 100
+        sell_price = ${rumusUpdate}
     WHERE is_active = 1 AND is_manual = 1 AND sell_price < buy_price
   `).bind(m.persen, m.min).run();
 
@@ -71,9 +79,10 @@ export async function repriceAll(env) {
     INSERT INTO product_prices
       (id, product_id, buy_price, sell_price, customer_fee, is_active)
     SELECT lower(hex(randomblob(16))), p.id, pp.provider_cost_price,
-           CAST((pp.provider_cost_price + MAX(pp.provider_cost_price * ? / 100.0, ?) + 99) / 100 AS INTEGER) * 100,
+           CAST((pp.provider_cost_price + MAX(pp.provider_cost_price * COALESCE(g.margin_persen, ?) / 100.0, ?) + 99) / 100 AS INTEGER) * 100,
            0, 1
     FROM products p
+    JOIN games g ON g.id = p.game_id
     JOIN provider_products pp
       ON pp.provider_product_code = p.provider_product_code
      AND pp.provider_id = 'haybi'
@@ -136,7 +145,7 @@ export async function handleProdukApi(request, env, url, headers, helpers) {
 
   if (path === "/api/admin/games" && method === "GET") {
     const r = await db.prepare(`
-      SELECT g.slug, g.name, g.is_active, COUNT(p.id) AS produk
+      SELECT g.slug, g.name, g.is_active, g.margin_persen, COUNT(p.id) AS produk
       FROM games g LEFT JOIN products p ON p.game_id = g.id
       GROUP BY g.id ORDER BY g.name
     `).all();
