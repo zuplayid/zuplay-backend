@@ -5,7 +5,7 @@ export async function handleCatalogPulsa(request, env, url, headers, helpers) {
   const op = (url.searchParams.get("op") || "")
     .toLowerCase()
     .replace(/[^a-z0-9.-]/g, "")
-    .replace(/\./g, "-")
+    .replace(/\./g, "")
     .slice(0, 40);
   const tipe = url.searchParams.get("type") === "kuota" ? "kuota" : "pulsa";
   if (!op) return json({ success: false, message: "Parameter op wajib diisi." }, 400, headers);
